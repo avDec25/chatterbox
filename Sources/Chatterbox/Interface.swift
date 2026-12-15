@@ -547,7 +547,7 @@ final class ChatterboxController: NSObject, NSApplicationDelegate, NSMenuDelegat
         let hosting = ChatHostingView(rootView: stack)
         hosting.sizingOptions = []
         panel.contentView = hosting
-        status.button?.image = NSImage(systemSymbolName: "bubble.left.and.bubble.right", accessibilityDescription: "Chatterbox")
+        status.button?.image = Self.menuBarIcon()
         status.menu = menu
         menu.delegate = self
         NotificationCenter.default.addObserver(self, selector: #selector(layout),
@@ -576,6 +576,21 @@ final class ChatterboxController: NSObject, NSApplicationDelegate, NSMenuDelegat
         }
         scan()
         Task { [weak self] in self?.offerLaunchAtLogin() }
+    }
+
+    private static func menuBarIcon() -> NSImage {
+        let size = NSSize(width: 20, height: 18)
+        let icon = NSImage(size: size)
+        for name in ["menubar", "menubar@2x"] {
+            guard let url = Bundle.module.url(forResource: name, withExtension: "png", subdirectory: "Icons"),
+                  let data = try? Data(contentsOf: url),
+                  let representation = NSBitmapImageRep(data: data) else { continue }
+            representation.size = size
+            icon.addRepresentation(representation)
+        }
+        icon.isTemplate = true
+        icon.accessibilityDescription = "Chatterbox"
+        return icon
     }
 
     private func installHooksOnFirstLaunch() {
