@@ -1,0 +1,7 @@
+.build/
+.swiftpm/
+dist/
+*.vsix
+.DS_Store
+/chatterbox-claude-hooks.json
+/chatterbox-codex-hooks.json
