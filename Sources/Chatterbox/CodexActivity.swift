@@ -102,11 +102,13 @@ struct CodexActivity {
     private static func match(_ terminal: CodexTerminal, among group: [CodexTerminal], in state: SQLiteReadOnly?) -> String? {
         guard terminal.canMatchLaunch, let cwd = terminal.workingDirectory,
               let start = Int64(exactly: terminal.process.seconds) else { return nil }
+        // Codex can tag terminal TUI threads as "vscode". The live process and
+        // launch-time match establish the terminal route independently of that tag.
         let rows = state?.read("""
             SELECT id, created_at_ms
             FROM threads
             WHERE archived = 0 AND cwd = ? AND created_at_ms BETWEEN ? AND ?
-                AND originator = 'codex-tui' AND source = 'cli'
+                AND originator = 'codex-tui' AND source IN ('cli', 'vscode')
                 AND (thread_source IS NULL OR thread_source = 'user')
                 AND attached_thread_parent_id IS NULL
             LIMIT 2
