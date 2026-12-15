@@ -7,6 +7,7 @@ struct SessionChecks {
         let checks = Self()
         checks.activityUsesStatusOnlyWhenEventEstablishesIt()
         checks.codexKeepsPendingPromptUntilTurnEnds()
+        checks.codexUsesLivePromptStatusAheadOfTurnHistory()
         checks.toolPayloadProvidesOnlyTheVisibleOperation()
         checks.launcherSkipsNoninteractiveCommandsAndReadsResumeIdentity()
         checks.claudeProcessStartSupportsSingleDigitDatePadding()
@@ -15,7 +16,7 @@ struct SessionChecks {
         checks.codexMatchesTurnActivityWithoutGuessingBetweenTerminals()
         checks.claudeSummarizesTheLastCompletedReply()
         checks.focusMatchesExactlyOneChatInTheSameHost()
-        print("10 session checks passed")
+        print("11 session checks passed")
     }
 
     func activityUsesStatusOnlyWhenEventEstablishesIt() {
@@ -48,6 +49,22 @@ struct SessionChecks {
             precondition(record.prefersCodexObservation(.init(sessionID: session, activity: .ready,
                                                               updatedAt: 107, tool: nil)))
         }
+    }
+
+    func codexUsesLivePromptStatusAheadOfTurnHistory() {
+        let session = "252a1b05-f54c-468c-8b2a-529ef1b8f85a"
+        let process = ProcessIdentity(pid: 123, seconds: 100, microseconds: 0)
+        let hook = HookRecord(process: process, provider: .codex, session: session, project: nil,
+                              activity: .approval, timestamp: 106, ended: false, transcript: nil, tool: nil)
+        var observation = CodexObservation(sessionID: session, activity: .working, updatedAt: 105, tool: nil)
+        observation.liveStatus = CodexLiveStatus(status: ["type": "active", "activeFlags": ["waitingOnApproval"]])
+        precondition(observation.effectiveActivity == .approval && hook.prefersCodexObservation(observation))
+        observation.liveStatus = CodexLiveStatus(status: ["type": "active", "activeFlags": ["waitingOnUserInput"]])
+        precondition(observation.effectiveActivity == .waiting)
+        observation.liveStatus = CodexLiveStatus(status: ["type": "active", "activeFlags": [String]()])
+        precondition(observation.effectiveActivity == .working && hook.prefersCodexObservation(observation))
+        observation.liveStatus = CodexLiveStatus(status: ["type": "notLoaded"])
+        precondition(observation.liveStatus == nil && !hook.prefersCodexObservation(observation))
     }
 
     func toolPayloadProvidesOnlyTheVisibleOperation() {

@@ -184,7 +184,9 @@ struct HookRecord: Codable {
     }
 
     func prefersCodexObservation(_ observation: CodexObservation) -> Bool {
-        guard observation.sessionID == session, observation.activity != .unknown else { return false }
+        guard observation.sessionID == session else { return false }
+        if observation.liveStatus != nil { return true }
+        guard observation.activity != .unknown else { return false }
         // Turn history reports the turn as active while a prompt is on screen.
         if activity?.awaitsUser == true, observation.activity != .ready, observation.activity != .error {
             return false
@@ -454,8 +456,10 @@ actor Discovery {
     private static func codexTelemetry(_ terminal: TerminalChat, observed: CodexObservation?, now: TimeInterval) -> Telemetry {
         let hook = terminal.hook
         if let observed, hook?.prefersCodexObservation(observed) ?? true {
-            return Telemetry(id: observed.sessionID, activity: observed.activity, updatedAt: observed.updatedAt,
-                             project: hook?.project, tool: observed.tool)
+            let activity = observed.effectiveActivity
+            return Telemetry(id: observed.sessionID, activity: activity,
+                             updatedAt: observed.liveStatus == nil ? observed.updatedAt : now,
+                             project: hook?.project, tool: activity.showsTool ? observed.tool ?? hook?.tool : nil)
         }
         return hookTelemetry(hook, now: now)
     }

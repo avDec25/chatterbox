@@ -7,6 +7,7 @@ struct CodexTerminal {
     let directory: URL
     let sessionID: String?
     let canMatchLaunch: Bool
+    var controlSocket: URL?
 }
 
 extension CodexTerminal {
@@ -15,8 +16,13 @@ extension CodexTerminal {
         self.process = process.identity
         workingDirectory = process.workingDirectory
         sessionID = hookSession ?? launch?.explicitID(.codex)
-        canMatchLaunch = launch != nil && !(launch?.arguments.contains("resume") ?? false)
-            && !(launch?.arguments.contains { $0 == "--remote" || $0.hasPrefix("--remote=") } ?? false)
+        let remote = launch?.arguments.contains { $0 == "--remote" || $0.hasPrefix("--remote=") } ?? false
+        canMatchLaunch = launch != nil && !(launch?.arguments.contains("resume") ?? false) && !remote
+        if let launch, !remote, !launch.arguments.contains("--no-daemon") {
+            let home = launch.environment["CODEX_HOME"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+                ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex", isDirectory: true)
+            controlSocket = home.appendingPathComponent("app-server-control/app-server-control.sock")
+        }
     }
 }
 
@@ -26,6 +32,18 @@ struct CodexObservation {
     let updatedAt: TimeInterval
     let tool: ToolActivity?
     var lastWork: LastWork?
+    var liveStatus: CodexLiveStatus?
+
+    var effectiveActivity: Activity {
+        switch liveStatus {
+        case .approval: return .approval
+        case .input: return .waiting
+        case .idle: return .ready
+        case .error: return .error
+        case .active: return activity == .tool ? .tool : .working
+        case nil: return activity
+        }
+    }
 }
 
 struct CodexActivity {
@@ -95,6 +113,17 @@ struct CodexActivity {
                                                                        tool: nil, lastWork: session.observation?.lastWork)
                 }
             }
+        }
+        let sockets = Dictionary(grouping: terminals.compactMap { terminal -> (URL, String)? in
+            guard let socket = terminal.controlSocket, let observation = observations[terminal.process] else { return nil }
+            return (socket, observation.sessionID)
+        }, by: { $0.0 })
+        let statuses = sockets.mapValues { group in
+            CodexLiveStatus.read(socket: group[0].0, threads: Set(group.map { $0.1 }))
+        }
+        for terminal in terminals {
+            guard let socket = terminal.controlSocket, let id = observations[terminal.process]?.sessionID else { continue }
+            observations[terminal.process]?.liveStatus = statuses[socket]?[id]
         }
         return observations
     }
