@@ -1,7 +1,9 @@
-.build/
-.swiftpm/
-dist/
-*.vsix
+/.build/
+/.swiftpm/
+/DerivedData/
+/dist/
+xcuserdata/
+*.xcuserstate
 .DS_Store
 /chatterbox-claude-hooks.json
 /chatterbox-codex-hooks.json
