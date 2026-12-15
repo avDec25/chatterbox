@@ -1,5 +1,7 @@
 # Chatterbox
 
+<img src="docs/chatterbox.png" alt="Chatterbox app icon" width="128">
+
 Chatterbox shows live Claude Code and Codex CLI chats in a stack of macOS activity tiles. See which chats are working, waiting for approval or input, or ready. Each tile previews the latest completed reply and can take you back to its terminal.
 
 ## Install
