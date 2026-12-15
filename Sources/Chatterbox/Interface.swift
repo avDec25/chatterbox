@@ -666,9 +666,6 @@ final class ChatterboxController: NSObject, NSApplicationDelegate, NSMenuDelegat
                 if focusPermissionPending || focusRefreshPending { refreshFocusedChat() }
             }
             let selected = await Task.detached(priority: .utility) { () -> Destination? in
-                if host == .code {
-                    return CurrentChatFocus.editorSelection(appPID: pid, askPermission: requestPermission)
-                }
                 guard let url, let tty = await Focus.selectedTerminal(host, pid: pid, appURL: url,
                                                                     askPermission: requestPermission) else { return nil }
                 return .terminal(host, tty)
@@ -889,8 +886,6 @@ final class ChatterboxController: NSObject, NSApplicationDelegate, NSMenuDelegat
         Claude Code uses its live process status file. Codex reads its local turn history when it can match a thread to the terminal. Provider hooks report approvals, questions, and activity in sessions that cannot be matched.
 
         Terminal, iTerm2, and Ghostty use Automation to select the chat’s tab or pane. Ghostty builds without terminal device information open the host app.
-
-        The VS Code companion reveals tracked integrated terminals and can reopen identified Claude extension sessions. Attributed Codex extension chats open the owning window. A registered thread can reveal its own view.
         """
         alert.addButton(withTitle: "Done")
         NSApp.activate(ignoringOtherApps: true)
@@ -902,10 +897,10 @@ final class ChatterboxController: NSObject, NSApplicationDelegate, NSMenuDelegat
     private static var examples: [Chat] {
         let examples: [(Provider, Activity, String, Host, ToolActivity?)] = [
             (.claude, .tool, "Chatterbox", .iterm, ToolActivity(name: "Edit", path: "Interface.swift")),
-            (.codex, .approval, "Backend", .code, ToolActivity(name: "Bash", path: nil)),
+            (.codex, .approval, "Backend", .terminal, ToolActivity(name: "Bash", path: nil)),
             (.claude, .waiting, "Docs", .ghostty, nil),
             (.codex, .working, "Client", .terminal, nil),
-            (.claude, .ready, "Chatterbox", .code, nil),
+            (.claude, .ready, "Chatterbox", .iterm, nil),
             (.codex, .unknown, "Sandbox", .iterm, nil),
             (.claude, .error, "Scripts", .terminal, nil),
             (.codex, .tool, "Pipeline", .ghostty, ToolActivity(name: "Bash", path: nil))

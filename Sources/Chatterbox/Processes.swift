@@ -164,7 +164,6 @@ enum Host: String {
     case terminal = "Terminal"
     case iterm = "iTerm2"
     case ghostty = "Ghostty"
-    case code = "VS Code"
     case unknown = "Terminal host"
 
     var bundleID: String? {
@@ -172,7 +171,6 @@ enum Host: String {
         case .terminal: return "com.apple.Terminal"
         case .iterm: return "com.googlecode.iterm2"
         case .ghostty: return "com.mitchellh.ghostty"
-        case .code: return "com.microsoft.VSCode"
         case .unknown: return nil
         }
     }
@@ -190,16 +188,12 @@ enum Host: String {
                 if path.contains("/Ghostty.app/") { return .ghostty }
                 if path.contains("/iTerm.app/") || path.contains("/iTerm2.app/") { return .iterm }
                 if path.contains("/Terminal.app/") { return .terminal }
-                if path.contains("/Visual Studio Code.app/") || path.contains("/Visual Studio Code - Insiders.app/") {
-                    return .code
-                }
             }
         }
         switch environment["TERM_PROGRAM"]?.lowercased() {
         case "apple_terminal": return .terminal
         case "iterm.app": return .iterm
         case "ghostty": return .ghostty
-        case "vscode": return .code
         default: return .unknown
         }
     }

@@ -89,8 +89,9 @@ struct SessionChecks {
         writeFixture(stateURL, sql: """
             CREATE TABLE threads (id TEXT, cwd TEXT, created_at_ms INTEGER, archived INTEGER, originator TEXT,
                 source TEXT, thread_source TEXT, attached_thread_parent_id TEXT);
-            INSERT INTO threads VALUES ('\(id)', '/project', 103000, 0, 'codex-tui', 'vscode', 'user', NULL);
-            INSERT INTO threads VALUES ('guardian', '/project', 103000, 0, 'codex-tui', 'vscode', 'guardian_review', NULL);
+            INSERT INTO threads VALUES ('\(id)', '/project', 103000, 0, 'codex-tui', 'cli', 'user', NULL);
+            INSERT INTO threads VALUES ('editor', '/project', 103000, 0, 'codex-tui', 'vscode', 'user', NULL);
+            INSERT INTO threads VALUES ('guardian', '/project', 103000, 0, 'codex-tui', 'cli', 'guardian_review', NULL);
             """)
         writeFixture(historyURL, sql: """
             CREATE TABLE thread_turns (thread_id TEXT, turn_id TEXT, status TEXT,

@@ -69,29 +69,15 @@ chatterbox="$PWD/dist/Chatterbox.app/Contents/MacOS/Chatterbox"
 | Terminal.app | Selects the live tab by its terminal device. macOS may ask for Automation access on first click. |
 | iTerm2 | Selects the live window, tab, and split session by terminal device. macOS may ask for Automation access on first click. |
 | Ghostty | Selects the live split pane in builds whose AppleScript dictionary exposes both terminal `tty` and `focus`. Older builds open Ghostty without selecting a pane. Exact pane selection was validated against the scripting dictionary and still needs an end-to-end test on a live Ghostty install. |
-| VS Code integrated terminal | The companion extension publishes live terminal routes. Chatterbox matches a CLI to its terminal shell process and asks the owning VS Code window to reveal that terminal. |
-| Claude extension in VS Code | With Claude hooks and the companion enabled, conversations whose Claude process can be attributed to the owning VS Code extension host are tracked. When an existing conversation is available in that workspace, Claude’s documented session link reopens it. This path still needs a live extension test. |
-| Codex extension in VS Code | Hooks can report a conversation when Codex runs from the official extension and its app-server process belongs to a local VS Code window. Its tiles open that window. Exact thread selection requires a registered thread adapter. Shared app servers without window ownership are not discovered. |
-| Other surfaces | Provider desktop apps, browsers, SSH sessions, and exact tmux pane selection need additional integrations. |
+| Other surfaces | VS Code, provider desktop apps, browsers, SSH sessions, and exact tmux pane selection need additional integrations. |
 
 ### Focus detection
 
-Select **Enable Focus Detection…** from the menu to grant the permission for the active host. Terminal, iTerm2, and supported Ghostty versions use macOS Automation to identify the selected terminal. VS Code integrated terminals use the companion and macOS Accessibility to confirm keyboard focus.
-
-### VS Code companion
-
-```sh
-./scripts/build-companion
-code --install-extension dist/chatterbox-companion-0.1.2.vsix
-```
-
-Reload your VS Code windows after installation. The companion works with CLI processes running locally on macOS. With VS Code Remote, the extension can activate locally, but the remote CLI process is outside the macOS process scan.
-
-A VS Code extension adapter can activate `chatterbox-local.chatterbox-companion` and call its exported `registerThread({ provider, conversation, project, activity, reveal })`. Pass the provider’s conversation UUID and a callback that reveals that exact thread. Keep the returned registration, call `update(activity)` when activity changes, and call `dispose()` when the view closes. The companion shows the reported state and treats the view as live while the registering window’s heartbeat is current. An adapter can also call `setFocused(true)` or `setFocused(false)` as the thread gains or loses keyboard focus.
+Select **Enable Focus Detection…** from the menu to grant the permission for the active host. Terminal, iTerm2, and supported Ghostty versions use macOS Automation to identify the selected terminal.
 
 ## Privacy
 
-Chatterbox extracts and shortens completed assistant text locally and keeps previews in memory only. It stores routing and recent hook metadata in `~/Library/Application Support/Chatterbox`. It does not send anything over the network.
+Chatterbox extracts and shortens completed assistant text locally and keeps previews in memory only. It stores recent hook metadata in `~/Library/Application Support/Chatterbox`. It does not send anything over the network.
 
 ## Verify
 
@@ -100,7 +86,7 @@ Chatterbox extracts and shortens completed assistant text locally and keeps prev
 dist/Chatterbox.app/Contents/MacOS/Chatterbox scan
 ```
 
-`check-sessions` runs the session, process, Codex activity, and preview checks. For a desktop check, open several chats in the same project across terminals, split panes, and VS Code windows. Submit a prompt in one chat at a time, click each tile, close the chats, and confirm that matching tiles change or disappear. Restart Chatterbox while a chat is open to check recovery.
+`check-sessions` runs the session, process, Codex activity, and preview checks. For a desktop check, open several chats in the same project across terminal windows, tabs, and split panes. Submit a prompt in one chat at a time, click each tile, close the chats, and confirm that matching tiles change or disappear. Restart Chatterbox while a chat is open to check recovery.
 
 ## Project layout
 
@@ -112,6 +98,5 @@ dist/Chatterbox.app/Contents/MacOS/Chatterbox scan
 | `Sources/Chatterbox/CodexActivity.swift`, `LastWork.swift` | Codex turn history and Last previews. |
 | `Sources/Chatterbox/Focus.swift`, `Focus/`, `CurrentChatFocus.swift`, `WindowFocusPulse.swift` | Focusing chats, per-terminal AppleScript, focus tracking, and the focus pulse. |
 | `Sources/Chatterbox/Icons/` | Provider icons and license. |
-| `vscode/` | VS Code companion extension. |
-| `scripts/` | App build, companion packaging, and session checks. |
+| `scripts/` | App build and session checks. |
 | `Tests/SessionChecks.swift` | Checks run by `scripts/check-sessions`. |

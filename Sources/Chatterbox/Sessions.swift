@@ -137,8 +137,6 @@ struct HookRecord: Codable {
     let activity: Activity?
     let timestamp: TimeInterval
     let ended: Bool
-    let editor: UUID?
-    let workspace: String?
     let transcript: String?
     let tool: ToolActivity?
 
@@ -161,31 +159,15 @@ struct HookRecord: Codable {
         let processes = LocalProcess.snapshot()
         let chain = ancestors(of: selfProcess, in: processes).dropFirst()
         guard let process = chain.first(where: { $0.provider == provider }) else { return }
-        let launch = process.launch
-        var editor: UUID?
-        if process.hasTerminal {
-            guard launch?.isInteractive(provider) ?? true else { return }
-        } else {
-            let officialFolder = provider == .claude ? "/anthropic.claude-code-" : "/openai.chatgpt-"
-            let fromExtension = process.executable?.contains(officialFolder) == true
-                || (provider == .claude && launch?.environment["CLAUDE_CODE_ENTRYPOINT"] == "claude-vscode")
-            guard fromExtension else { return }
-            let ancestorIDs = Set(chain.map(\.identity.pid))
-            let owners = EditorWindow.active(in: processes, now: timestamp).filter {
-                $0.supports(provider) && ancestorIDs.contains($0.pid)
-            }
-            guard owners.count == 1 else { return }
-            editor = owners.first?.id
-        }
-        let key = editor == nil ? process.identity.key : process.identity.key + "-" + session
-        let url = LocalData.folder("hooks").appendingPathComponent(key + ".json")
+        guard process.hasTerminal, process.launch?.isInteractive(provider) ?? true else { return }
+        let url = LocalData.folder("hooks").appendingPathComponent(process.identity.key + ".json")
         let previous = LocalData.read(Self.self, at: url)
         if let previous, previous.timestamp > timestamp { return }
         let inheritedTool = activity == .approval && previous?.session == session && previous?.activity?.showsTool == true
             ? previous?.tool : nil
         try LocalData.write(Self(process: process.identity, provider: provider, session: session,
                                  project: input.cwd.map(projectName), activity: activity, timestamp: timestamp,
-                                 ended: ended, editor: editor, workspace: editor == nil ? nil : input.cwd,
+                                 ended: ended,
                                  transcript: provider == .claude
                                      ? input.transcript_path ?? (previous?.session == session ? previous?.transcript : nil) : nil,
                                  tool: activity?.showsTool == true ? input.tool ?? inheritedTool : nil), to: url)
@@ -250,64 +232,14 @@ struct ClaudePresence: Decodable {
     }
 }
 
-struct EditorWindow: Decodable {
-    struct Terminal: Decodable {
-        let id: UUID
-        let pid: Int32
-    }
-    struct Thread: Decodable {
-        let id: UUID
-        let provider: Provider
-        let conversation: UUID
-        let project: String?
-        let activity: Activity
-        let updatedAt: TimeInterval
-        let tool: ToolActivity?
-    }
-    let id: UUID
-    let pid: Int32
-    let timestamp: TimeInterval
-    let terminals: [Terminal]
-    let threads: [Thread]
-    let claudeExtension: Bool?
-    let codexExtension: Bool?
-    let focused: Bool?
-    let activeTerminal: UUID?
-    let focusedThread: UUID?
-
-    func supports(_ provider: Provider) -> Bool {
-        provider == .claude ? claudeExtension == true : codexExtension == true
-    }
-
-    static func active(in processes: [Int32: LocalProcess], now: TimeInterval) -> [Self] {
-        LocalData.files("editors").compactMap { file in
-            guard let window = LocalData.read(Self.self, at: file),
-                  window.id.uuidString.lowercased() + ".json" == file.lastPathComponent,
-                  let process = processes[window.pid],
-                  Double(process.identity.seconds) <= window.timestamp,
-                  now - window.timestamp < 8, window.timestamp - now < 3 else {
-                if let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
-                   now - modified.timeIntervalSince1970 > 86_400 { try? FileManager.default.removeItem(at: file) }
-                return nil
-            }
-            return window
-        }
-    }
-}
-
 enum Destination: Equatable {
     case terminal(Host, String)
-    case editor(UUID, UUID)
-    case claudeEditor(UUID, session: UUID, workspace: String)
-    case editorWindow(UUID)
     case host(Host)
     case unavailable
 
     var action: String {
         switch self {
-        case .terminal, .editor: return "Switch to chat"
-        case .claudeEditor: return "Open Claude session in VS Code"
-        case .editorWindow: return "Open owning VS Code window"
+        case .terminal: return "Switch to chat"
         case .host(let host): return "Open \(host.rawValue)"
         case .unavailable: return "Focus unavailable"
         }
@@ -315,8 +247,8 @@ enum Destination: Equatable {
 
     var precision: Int {
         switch self {
-        case .terminal, .editor: return 2
-        case .claudeEditor, .editorWindow, .host: return 1
+        case .terminal: return 2
+        case .host: return 1
         case .unavailable: return 0
         }
     }
@@ -343,7 +275,7 @@ struct Chat: Identifiable, Equatable {
 
     static func focusedID(at destination: Destination, in chats: [Chat]) -> String? {
         switch destination {
-        case .terminal, .editor: break
+        case .terminal: break
         default: return nil
         }
         let matching = chats.filter { $0.routes.contains { $0.destination == destination } }
@@ -417,7 +349,6 @@ actor Discovery {
     private static func scan(codexActivity: inout CodexActivity) -> [Chat] {
         let now = Date().timeIntervalSince1970
         let processes = LocalProcess.snapshot()
-        let editors = EditorWindow.active(in: processes, now: now)
         var seenHooks: Set<String> = []
         var entries: [(String, Provider, ChatRoute)] = []
         let terminals: [TerminalChat] = processes.values.compactMap { process in
@@ -448,7 +379,7 @@ actor Discovery {
             case .codex: telemetry = codexTelemetry(terminal, observed: codex[process.identity], now: now)
             }
             let host = Host.find(ancestors: Array(terminal.parents.dropFirst()), environment: terminal.launch?.environment ?? [:])
-            let target = destination(for: process, chain: terminal.parents, host: host, editors: editors)
+            let target = destination(for: process, host: host)
             let id = telemetry.id ?? terminal.launch?.explicitID(provider) ?? "pid:" + process.identity.key
             let workspace = process.workingDirectory
             let lastWork = provider == .claude
@@ -461,18 +392,6 @@ actor Discovery {
                                   host: host, tool: telemetry.tool, lastWork: lastWork)
             entries.append((provider.rawValue + ":" + id, provider, route))
         }
-        for editor in editors {
-            guard let process = processes[editor.pid] else { continue }
-            let environment = process.launch?.environment ?? [:]
-            for thread in editor.threads {
-                let session = thread.conversation.uuidString.lowercased()
-                let route = ChatRoute(identity: process.identity, destination: .editor(editor.id, thread.id),
-                                      activity: thread.activity, updatedAt: thread.updatedAt,
-                                      project: thread.project, host: .code, tool: thread.tool,
-                                      lastWork: lastWork(in: thread.provider, session: session, environment: environment))
-                entries.append((thread.provider.rawValue + ":" + session, thread.provider, route))
-            }
-        }
         for file in LocalData.files("hooks") where !seenHooks.contains(file.lastPathComponent) {
             guard let record = LocalData.read(HookRecord.self, at: file) else { continue }
             guard let owner = processes[record.process.pid], owner.identity == record.process else {
@@ -480,33 +399,8 @@ actor Discovery {
                 try? FileManager.default.removeItem(at: file)
                 continue
             }
-            guard !record.ended,
-                  let editor = editors.first(where: { $0.id == record.editor && $0.supports(record.provider) }),
-                  ancestors(of: owner, in: processes).contains(where: { $0.identity.pid == editor.pid }) else { continue }
-            var target = Destination.editorWindow(editor.id)
-            if record.provider == .claude, let id = UUID(uuidString: record.session), let workspace = record.workspace,
-               let transcript = record.transcript, FileManager.default.fileExists(atPath: transcript) {
-                target = .claudeEditor(editor.id, session: id, workspace: workspace)
-            }
-            let route = ChatRoute(identity: record.process, destination: target, activity: record.activity ?? .unknown,
-                                  updatedAt: record.timestamp, project: record.project, host: .code, tool: record.tool,
-                                  lastWork: lastWork(in: record.provider, session: record.session,
-                                                     environment: owner.launch?.environment ?? [:],
-                                                     workspace: record.workspace, transcript: record.transcript))
-            entries.append((record.provider.rawValue + ":" + record.session, record.provider, route))
         }
         return Chat.assemble(entries)
-    }
-
-    private static func lastWork(in provider: Provider, session: String, environment: [String: String],
-                                 workspace: String? = nil, transcript: String? = nil) -> LastWork? {
-        switch provider {
-        case .claude:
-            return ClaudeLastWork.read(session: session, home: ClaudeLastWork.home(environment),
-                                      workspace: workspace, transcript: transcript)
-        case .codex:
-            return CodexActivity.lastWork(for: session, environment: environment)
-        }
     }
 
     private static func claudeTelemetry(_ terminal: TerminalChat, now: TimeInterval) -> Telemetry {
@@ -549,16 +443,7 @@ actor Discovery {
         return presence
     }
 
-    private static func destination(for process: LocalProcess, chain: [LocalProcess], host: Host,
-                                    editors: [EditorWindow]) -> Destination {
-        // Match the closest tracked terminal shell and require an unambiguous owner.
-        for ancestor in chain {
-            let matches = editors.flatMap { editor in
-                editor.terminals.filter { $0.pid == ancestor.identity.pid }.map { (editor.id, $0.id) }
-            }
-            if matches.count == 1 { return .editor(matches[0].0, matches[0].1) }
-            if matches.count > 1 { break }
-        }
+    private static func destination(for process: LocalProcess, host: Host) -> Destination {
         if [.terminal, .iterm].contains(host), let tty = process.terminalPath { return .terminal(host, tty) }
         if host == .ghostty, let bundleID = host.bundleID,
            let url = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first?.bundleURL,

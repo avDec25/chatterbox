@@ -23,8 +23,7 @@ final class WindowFocusPulse {
 
     func show(for destination: Destination) {
         switch destination {
-        case .terminal(let host, _), .host(let host): show(forApplications: host.focusBundleIdentifiers)
-        case .editor, .claudeEditor, .editorWindow: show(forApplications: Host.code.focusBundleIdentifiers)
+        case .terminal(let host, _), .host(let host): show(forApplications: [host.bundleID].compactMap { $0 })
         case .unavailable: break
         }
     }

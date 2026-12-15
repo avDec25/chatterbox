@@ -3,25 +3,6 @@ import ApplicationServices
 import Foundation
 import OSLog
 
-extension Host {
-    var focusBundleIdentifiers: [String] {
-        [bundleID, self == .code ? "com.microsoft.VSCodeInsiders" : nil].compactMap { $0 }
-    }
-}
-
-private struct EditorRequest: Encodable {
-    let id: UUID
-    let kind: String
-    let target: UUID?
-    let workspace: String?
-    let timestamp: TimeInterval
-}
-
-private struct EditorReply: Decodable {
-    let id: UUID
-    let accepted: Bool
-}
-
 enum Focus {
     private static let logger = Logger(subsystem: "local.chatterbox.app", category: "focus")
 
@@ -47,18 +28,12 @@ enum Focus {
             return focused ? nil : "\(host.rawValue) is no longer running."
         case .terminal(let host, let tty):
             return await terminal(host, tty: tty)
-        case .editor(let window, let target):
-            return await editor(window, kind: "route", target: target)
-        case .claudeEditor(let window, let session, let workspace):
-            return await editor(window, kind: "claude", target: session, workspace: workspace)
-        case .editorWindow(let window):
-            return await editor(window, kind: "window")
         }
     }
 
     @MainActor private static func activate(_ host: Host) -> Bool {
-        host.focusBundleIdentifiers.flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0) }
-            .first?.activate(options: []) ?? false
+        guard let bundleID = host.bundleID else { return false }
+        return NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first?.activate(options: []) ?? false
     }
 
     static func selectedTerminal(_ host: Host, pid: pid_t, appURL: URL, askPermission: Bool) async -> String? {
@@ -172,31 +147,5 @@ enum Focus {
                             output: String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
                                 .trimmingCharacters(in: .whitespacesAndNewlines),
                             failure: String(decoding: error.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))
-    }
-
-    private static func editor(_ window: UUID, kind: String, target: UUID? = nil,
-                               workspace: String? = nil) async -> String? {
-        let id = UUID()
-        let filename = id.uuidString.lowercased() + ".json"
-        let request = LocalData.folder("requests").appendingPathComponent(window.uuidString.lowercased(), isDirectory: true)
-            .appendingPathComponent(filename)
-        let reply = LocalData.folder("replies").appendingPathComponent(filename)
-        defer {
-            try? FileManager.default.removeItem(at: request)
-            try? FileManager.default.removeItem(at: reply)
-        }
-        do {
-            try LocalData.write(EditorRequest(id: id, kind: kind, target: target, workspace: workspace,
-                                              timestamp: Date().timeIntervalSince1970), to: request)
-        } catch {
-            return "Couldn’t send the focus request to VS Code."
-        }
-        for _ in 0..<30 {
-            if let response = LocalData.read(EditorReply.self, at: reply), response.id == id {
-                return response.accepted ? nil : "VS Code couldn’t reveal this chat."
-            }
-            try? await Task.sleep(nanoseconds: 100_000_000)
-        }
-        return "The VS Code companion didn’t respond. Check that it is enabled in the owning window."
     }
 }

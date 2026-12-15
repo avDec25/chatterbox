@@ -44,12 +44,6 @@ struct CodexActivity {
         return override.map { URL(fileURLWithPath: $0, isDirectory: true).standardizedFileURL } ?? home
     }
 
-    static func lastWork(for id: String, environment: [String: String]) -> LastWork? {
-        guard UUID(uuidString: id) != nil,
-              let history = SQLiteReadOnly.newest(prefix: "thread_history_", at: home(environment)) else { return nil }
-        return lastWork(for: id, in: history)
-    }
-
     // A newly created TUI thread follows its process startup. Widening this window
     // could bind a different conversation launched from the same directory.
     static func matchesLaunch(at start: UInt64, createdAt: TimeInterval) -> Bool {
@@ -112,7 +106,7 @@ struct CodexActivity {
             SELECT id, created_at_ms
             FROM threads
             WHERE archived = 0 AND cwd = ? AND created_at_ms BETWEEN ? AND ?
-                AND originator = 'codex-tui' AND source IN ('cli', 'vscode')
+                AND originator = 'codex-tui' AND source = 'cli'
                 AND (thread_source IS NULL OR thread_source = 'user')
                 AND attached_thread_parent_id IS NULL
             LIMIT 2
