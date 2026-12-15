@@ -1,4 +1,5 @@
 import AppKit
+import OSLog
 import QuartzCore
 import ServiceManagement
 import SwiftUI
@@ -498,6 +499,7 @@ private final class ChatHostingView: NSHostingView<ChatStack> {
 
 @MainActor
 final class ChatterboxController: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private static let hooksInstalledKey = "didInstallProviderHooks"
     private static let launchAtLoginPromptKey = "didOfferLaunchAtLogin"
     private let demo: Bool
     private let list: ChatList
@@ -564,6 +566,7 @@ final class ChatterboxController: NSObject, NSApplicationDelegate, NSMenuDelegat
             Task { @MainActor in self?.scan() }
         }
         if !demo {
+            installHooksOnFirstLaunch()
             mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { [weak self] _ in
                 Task { @MainActor in self?.mouseFocusChanged() }
             }
@@ -573,6 +576,20 @@ final class ChatterboxController: NSObject, NSApplicationDelegate, NSMenuDelegat
         }
         scan()
         Task { [weak self] in self?.offerLaunchAtLogin() }
+    }
+
+    private func installHooksOnFirstLaunch() {
+        guard !UserDefaults.standard.bool(forKey: Self.hooksInstalledKey) else { return }
+        Task {
+            let installed = await Task.detached(priority: .utility) {
+                (try? HookInstaller.runScript()) == 0
+            }.value
+            if installed {
+                UserDefaults.standard.set(true, forKey: Self.hooksInstalledKey)
+            } else {
+                Logger(subsystem: "local.chatterbox.app", category: "hooks").error("Hook installation failed. Run Chatterbox install-hooks in Terminal for details.")
+            }
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {

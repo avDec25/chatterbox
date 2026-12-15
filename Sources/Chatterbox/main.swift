@@ -2,7 +2,24 @@ import AppKit
 import OSLog
 
 let arguments = Array(CommandLine.arguments.dropFirst())
+if arguments == ["install-hooks"] {
+    do { exit(try HookInstaller.runScript()) }
+    catch {
+        FileHandle.standardError.write(Data("Chatterbox: could not run the hook installer.\n".utf8))
+        exit(1)
+    }
+}
 if arguments.count == 2, let provider = Provider(rawValue: arguments[1]) {
+    if arguments[0] == "install-hook" {
+        do {
+            try HookInstaller.install(provider)
+            print("Chatterbox hooks installed for \(provider.title).")
+            exit(0)
+        } catch {
+            FileHandle.standardError.write(Data("Chatterbox: \(provider.title): \(error.localizedDescription)\n".utf8))
+            exit(1)
+        }
+    }
     if arguments[0] == "hook" {
         do { try HookRecord.receive(provider) }
         catch { Logger(subsystem: "local.chatterbox.app", category: "hook").error("Could not store hook metadata") }
@@ -24,7 +41,7 @@ if arguments == ["scan"] {
     exit(0)
 }
 if arguments == ["--help"] {
-    print("Chatterbox [--demo | scan | hook-config claude|codex]")
+    print("Chatterbox [--demo | scan | install-hooks | hook-config claude|codex]")
     exit(0)
 }
 MainActor.assumeIsolated {

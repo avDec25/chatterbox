@@ -192,13 +192,22 @@ struct HookRecord: Codable {
         return observation.updatedAt > timestamp
     }
 
-    static func configuration(_ provider: Provider) throws -> Data {
-        let path = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL.path
+    static func hookCommand(_ provider: Provider) -> String {
+        let path = Bundle.main.executableURL?.standardizedFileURL.path
+            ?? URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL.path
         let quoted = "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        return "\(quoted) hook \(provider.rawValue)"
+    }
+
+    static func hookEvents(_ provider: Provider) -> [String] {
         var names = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PermissionRequest", "Stop", "Interrupt", "SessionEnd"]
         if provider == .claude { names += ["PostToolUseFailure", "Notification", "StopFailure", "Elicitation", "ElicitationResult"] }
-        let command = ["type": "command", "command": "\(quoted) hook \(provider.rawValue)"]
-        let hooks = Dictionary(uniqueKeysWithValues: names.map { ($0, [["hooks": [command]]]) })
+        return names
+    }
+
+    static func configuration(_ provider: Provider) throws -> Data {
+        let command = ["type": "command", "command": hookCommand(provider)]
+        let hooks = Dictionary(uniqueKeysWithValues: hookEvents(provider).map { ($0, [["hooks": [command]]]) })
         return try JSONSerialization.data(withJSONObject: ["hooks": hooks], options: [.prettyPrinted, .sortedKeys])
     }
 }

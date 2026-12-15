@@ -32,13 +32,14 @@ The app bundles with a local ad hoc signature by default. For Developer ID signi
 ### Command line
 
 ```
-Chatterbox [--demo | scan | hook-config claude|codex]
+Chatterbox [--demo | scan | install-hooks | hook-config claude|codex]
 ```
 
 | Command | Purpose |
 | --- | --- |
 | `scan` | Print each detected chat as provider, host, activity, and focus action. |
 | `hook-config claude` / `hook-config codex` | Print a hook configuration that points at this binary. |
+| `install-hooks` | Merge Chatterbox handlers into both providers’ user settings. |
 | `--demo` | Launch with sample chats. |
 
 ## How chats are discovered
@@ -49,18 +50,17 @@ Chatterbox finds interactive Claude Code and Codex CLI processes that run in a t
 - **Codex** is read from its local SQLite turn history, which Chatterbox never modifies. It supplies status, tool type, and final messages. A thread is matched to a terminal by an explicit resume ID, a hook, or a unique Codex thread created in the same directory at process launch. If you switch threads inside an existing Codex terminal, use hooks to report the new thread ID.
 - **Hooks** distinguish **Waiting for approval** for permission or plan prompts from **Waiting for input** for questions reported by the provider. Follow-up hooks update the status when the session resumes, stops, or is interrupted. Prompt detection depends on the events exposed by the installed CLI.
 
-### Enable hooks
+### Install hooks
 
-Generate the configuration with the app binary at its final location so the commands point at a stable path. If you configured hooks for an earlier version, regenerate the configuration and add any new event handlers.
+On the first normal launch, Chatterbox adds its handlers to `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json` and `${CODEX_HOME:-$HOME/.codex}/hooks.json`. It preserves existing settings and hooks. Demo mode skips installation. If either write fails, Chatterbox retries on the next normal launch.
+
+Start new CLI sessions after installation. In Codex, open `/hooks` and review and trust the Chatterbox handlers. If Codex hooks run from a shared app-server and the tile shows unknown activity, start Codex with `codex --no-daemon` so the hooks can be tied to its terminal process.
+
+To install manually, including when your provider config paths are set only in your shell, run:
 
 ```sh
-chatterbox="$PWD/dist/Chatterbox.app/Contents/MacOS/Chatterbox"
-"$chatterbox" hook-config claude > chatterbox-claude-hooks.json
-"$chatterbox" hook-config codex > chatterbox-codex-hooks.json
+dist/Chatterbox.app/Contents/MacOS/Chatterbox install-hooks
 ```
-
-- **Claude Code.** To try the hooks in one session, run `claude --settings "$PWD/chatterbox-claude-hooks.json"`. To use them everywhere, append the generated handlers to the matching entries under `hooks` in `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json`.
-- **Codex CLI.** Add the generated handlers to `${CODEX_HOME:-$HOME/.codex}/hooks.json`, preserving existing handlers in the same event arrays. Start a new session, open Codex’s `/hooks` panel, and review the Chatterbox commands. If hooks run from Codex’s shared app-server process and the app shows unknown activity, run `codex --no-daemon` so each hook can be tied to its terminal process.
 
 ## Host coverage
 
