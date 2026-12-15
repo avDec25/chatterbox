@@ -17,9 +17,8 @@ final class ChatList: ObservableObject {
     @Published var alwaysOnTop = UserDefaults.standard.object(forKey: "alwaysOnTop") as? Bool ?? true
     @Published var tileColorScheme: ColorScheme?
 
-    var launchAtLoginMenuTitle: String {
+    var launchAtStartup: Bool {
         launchAtLoginStatus == .enabled || launchAtLoginStatus == .requiresApproval
-            ? "Disable Launch at Login" : "Enable Launch at Login"
     }
 
     init(orderDefaults: UserDefaults? = .standard) {
@@ -444,7 +443,7 @@ struct ChatStack: View {
 
     @ObservedObject var list: ChatList
     let focus: (String) -> Void
-    let toggleLogin: () -> Void
+    let setLaunchAtStartup: (Bool) -> Void
     let setAlwaysOnTop: (Bool) -> Void
     var contentHeightChanged: (CGFloat) -> Void = { _ in }
 
@@ -468,7 +467,7 @@ struct ChatStack: View {
                                 Button("Move Down") { list.move(chat.id, by: 1) }
                                     .disabled(chat.id == list.chats.last?.id)
                                 Divider()
-                                Button(list.launchAtLoginMenuTitle, action: toggleLogin)
+                                Toggle("Launch at Startup", isOn: Binding(get: { list.launchAtStartup }, set: setLaunchAtStartup))
                                 Toggle("Always on Top", isOn: Binding(get: { list.alwaysOnTop }, set: setAlwaysOnTop))
                                 Divider()
                                 Text(versionLabel)
@@ -538,7 +537,7 @@ final class ChatterboxController: NSObject, NSApplicationDelegate, NSMenuDelegat
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
         let stack = ChatStack(list: list, focus: { [weak self] in self?.focus($0) },
-                              toggleLogin: { [weak self] in self?.toggleLogin() },
+                              setLaunchAtStartup: { [weak self] in self?.setLaunchAtLogin($0) },
                               setAlwaysOnTop: { [weak self] in self?.setAlwaysOnTop($0) },
                               contentHeightChanged: { [weak self] height in
                                   Task { @MainActor in self?.resize(to: height) }
@@ -775,7 +774,11 @@ final class ChatterboxController: NSObject, NSApplicationDelegate, NSMenuDelegat
         refreshLaunchAtLoginStatus()
         menu.removeAllItems()
         add(hidden ? "Show Chats" : "Hide Chats", #selector(toggleChats))
-        add(list.launchAtLoginMenuTitle, #selector(toggleLogin))
+        let startup = add("Launch at Startup", #selector(toggleLogin))
+        startup.state = list.launchAtStartup ? .on : .off
+        if list.launchAtLoginStatus == .requiresApproval {
+            startup.toolTip = "Awaiting approval in macOS Login Items."
+        }
         add("Always on Top", #selector(toggleAlwaysOnTop)).state = list.alwaysOnTop ? .on : .off
         addFocusPermissionItem()
         if let lastError { add(lastError, nil) }
@@ -909,19 +912,19 @@ final class ChatterboxController: NSObject, NSApplicationDelegate, NSMenuDelegat
         let alert = NSAlert()
         alert.messageText = "Launch Chatterbox at login?"
         alert.informativeText = "You can change this setting from the menu bar or by right-clicking any chat tile."
-        alert.addButton(withTitle: "Launch at Login")
+        alert.addButton(withTitle: "Launch at Startup")
         alert.addButton(withTitle: "No Thanks").keyEquivalent = "\u{1b}"
         NSApp.activate(ignoringOtherApps: true)
         if alert.runModal() == .alertFirstButtonReturn { setLaunchAtLogin(true) }
     }
 
     @objc private func toggleLogin() {
-        UserDefaults.standard.set(true, forKey: Self.launchAtLoginPromptKey)
-        let status = SMAppService.mainApp.status
-        setLaunchAtLogin(status != .enabled && status != .requiresApproval)
+        refreshLaunchAtLoginStatus()
+        setLaunchAtLogin(!list.launchAtStartup)
     }
 
     private func setLaunchAtLogin(_ enabled: Bool) {
+        UserDefaults.standard.set(true, forKey: Self.launchAtLoginPromptKey)
         defer { refreshLaunchAtLoginStatus() }
         let service = SMAppService.mainApp
         do {
