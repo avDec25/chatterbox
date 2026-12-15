@@ -36,13 +36,29 @@ enum Focus {
         return NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first?.activate(options: []) ?? false
     }
 
-    static func selectedTerminal(_ host: Host, pid: pid_t, appURL: URL, askPermission: Bool) async -> String? {
+    enum Permission {
+        case granted, required, denied, unavailable
+    }
+
+    static func permission(for pid: pid_t, askIfNeeded: Bool = false) -> Permission {
+        let descriptor = NSAppleEventDescriptor(processIdentifier: pid)
+        guard let target = descriptor.aeDesc else { return .unavailable }
+        let result = withExtendedLifetime(descriptor) {
+            AEDeterminePermissionToAutomateTarget(target, AEEventClass(kAECoreSuite), AEEventID(kAEGetData), askIfNeeded)
+        }
+        switch result {
+        case noErr: return .granted
+        case OSStatus(errAEEventWouldRequireUserConsent): return .required
+        case OSStatus(errAEEventNotPermitted): return .denied
+        default: return .unavailable
+        }
+    }
+
+    static func selectedTerminal(_ host: Host, pid: pid_t, appURL: URL) async -> String? {
+        guard permission(for: pid) == .granted else { return nil }
         let descriptor = NSAppleEventDescriptor(processIdentifier: pid)
         let eventClass = AEEventClass(kAECoreSuite)
         let eventID = AEEventID(kAEGetData)
-        guard let target = descriptor.aeDesc,
-              withExtendedLifetime(descriptor, { AEDeterminePermissionToAutomateTarget(target, eventClass,
-                                                                                       eventID, askPermission) }) == noErr else { return nil }
 
         if let property = terminalTTYProperty(for: host) {
             let event = NSAppleEventDescriptor(eventClass: eventClass, eventID: eventID, targetDescriptor: descriptor,

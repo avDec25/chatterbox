@@ -518,7 +518,6 @@ final class ChatterboxController: NSObject, NSApplicationDelegate, NSMenuDelegat
     private var focusRefreshPending = false
     private var activationRevision = 0
     private var observedWindow: CGWindowID?
-    private var focusPermissionPending = false
     private var lastTrackedApplication: NSRunningApplication?
     private var hidden = UserDefaults.standard.bool(forKey: "hideEyes")
     private var lastError: String?
@@ -654,14 +653,17 @@ final class ChatterboxController: NSObject, NSApplicationDelegate, NSMenuDelegat
         }
     }
 
-    private func refreshFocusedChat(askPermission: Bool = false, urgent: Bool = false) {
-        if askPermission { focusPermissionPending = true }
-        guard !demo, !hidden || focusPermissionPending else { return }
+    private func refreshFocusedChat(urgent: Bool = false) {
+        guard !demo else { return }
+        let foreground = NSWorkspace.shared.frontmostApplication
+        if let foreground, CurrentChatFocus.host(for: foreground.bundleIdentifier) != nil {
+            lastTrackedApplication = foreground
+        }
+        guard !hidden else { return }
         if urgent {
             activationRevision += 1
             focusRefreshPending = true
         }
-        let foreground = NSWorkspace.shared.frontmostApplication
         let windowNumber = foreground.flatMap { app -> CGWindowID? in
             guard CurrentChatFocus.host(for: app.bundleIdentifier) != nil else { return nil }
             return CurrentChatFocus.frontWindow(of: app)?.number
@@ -672,18 +674,13 @@ final class ChatterboxController: NSObject, NSApplicationDelegate, NSMenuDelegat
         }
         guard !focusCheckInProgress else { return }
         focusRefreshPending = false
-        let requestPermission = focusPermissionPending
-        focusPermissionPending = false
-        guard requestPermission || windowNumber != nil else { return }
-        let candidates = [foreground, requestPermission ? lastTrackedApplication : nil].compactMap { $0 }
-        guard let app = candidates.first(where: { app in
-            guard let host = CurrentChatFocus.host(for: app.bundleIdentifier) else { return false }
-            return !app.isTerminated && list.chats.contains { $0.routes.contains { $0.host == host } }
-        }), let host = CurrentChatFocus.host(for: app.bundleIdentifier) else {
+        guard windowNumber != nil else { return }
+        guard let app = foreground, !app.isTerminated,
+              let host = CurrentChatFocus.host(for: app.bundleIdentifier),
+              list.chats.contains(where: { $0.routes.contains { $0.host == host } }) else {
             setFocusedChat(nil)
             return
         }
-        lastTrackedApplication = app
         if host == .ghostty, let url = app.bundleURL, let bundle = Bundle(url: url), !Host.ghosttySupportsTTY(at: bundle) {
             setFocusedChat(nil)
             return
@@ -695,11 +692,10 @@ final class ChatterboxController: NSObject, NSApplicationDelegate, NSMenuDelegat
         Task {
             defer {
                 focusCheckInProgress = false
-                if focusPermissionPending || focusRefreshPending { refreshFocusedChat() }
+                if focusRefreshPending { refreshFocusedChat() }
             }
             let selected = await Task.detached(priority: .utility) { () -> Destination? in
-                guard let url, let tty = await Focus.selectedTerminal(host, pid: pid, appURL: url,
-                                                                    askPermission: requestPermission) else { return nil }
+                guard let url, let tty = await Focus.selectedTerminal(host, pid: pid, appURL: url) else { return nil }
                 return .terminal(host, tty)
             }.value
             guard !hidden, revision == activationRevision,
@@ -781,8 +777,7 @@ final class ChatterboxController: NSObject, NSApplicationDelegate, NSMenuDelegat
         add(hidden ? "Show Chats" : "Hide Chats", #selector(toggleChats))
         add(list.launchAtLoginMenuTitle, #selector(toggleLogin))
         add("Always on Top", #selector(toggleAlwaysOnTop)).state = list.alwaysOnTop ? .on : .off
-        add("Integrations…", #selector(integrations))
-        add("Enable Focus Detection…", #selector(enableFocusDetection))
+        addFocusPermissionItem()
         if let lastError { add(lastError, nil) }
         menu.addItem(.separator())
         if list.chats.isEmpty { add("No live chats", nil) }
@@ -845,8 +840,47 @@ final class ChatterboxController: NSObject, NSApplicationDelegate, NSMenuDelegat
         layout()
     }
 
-    @objc private func enableFocusDetection() {
-        refreshFocusedChat(askPermission: true)
+    private func addFocusPermissionItem() {
+        let candidates = [NSWorkspace.shared.frontmostApplication, lastTrackedApplication].compactMap { $0 }
+        guard !demo, let app = candidates.first(where: {
+            !$0.isTerminated && CurrentChatFocus.host(for: $0.bundleIdentifier) != nil
+        }), let host = CurrentChatFocus.host(for: app.bundleIdentifier) else {
+            add("Focus Detection — Switch to a supported terminal", nil)
+            return
+        }
+        if host == .ghostty, let url = app.bundleURL, let bundle = Bundle(url: url),
+           !Host.ghosttySupportsTTY(at: bundle) {
+            add("Focus Detection — Unsupported by this Ghostty version", nil)
+            return
+        }
+        let item = add("Focus Detection — Checking \(host.rawValue)…", nil)
+        let pid = app.processIdentifier
+        Task {
+            let permission = await Task.detached(priority: .utility) { Focus.permission(for: pid) }.value
+            switch permission {
+            case .granted:
+                item.title = "Focus Detection — Enabled for \(host.rawValue)"
+            case .required:
+                item.title = "Enable Focus Detection for \(host.rawValue)…"
+                item.action = #selector(enableFocusDetection(_:))
+                item.representedObject = app
+            case .denied:
+                item.title = "Focus Detection — Permission denied for \(host.rawValue)"
+                item.toolTip = "Allow Chatterbox in System Settings › Privacy & Security › Automation."
+            case .unavailable:
+                item.title = "Focus Detection — Permission unavailable for \(host.rawValue)"
+            }
+            item.isEnabled = permission == .required
+        }
+    }
+
+    @objc private func enableFocusDetection(_ sender: NSMenuItem) {
+        guard let app = sender.representedObject as? NSRunningApplication, !app.isTerminated else { return }
+        let pid = app.processIdentifier
+        Task {
+            _ = await Task.detached(priority: .utility) { Focus.permission(for: pid, askIfNeeded: true) }.value
+            refreshFocusedChat(urgent: true)
+        }
     }
 
     @objc private func toggleAlwaysOnTop() {
@@ -909,19 +943,6 @@ final class ChatterboxController: NSObject, NSApplicationDelegate, NSMenuDelegat
             NSApp.activate(ignoringOtherApps: true)
             if alert.runModal() == .alertFirstButtonReturn { SMAppService.openSystemSettingsLoginItems() }
         }
-    }
-
-    @objc private func integrations() {
-        let alert = NSAlert()
-        alert.messageText = "Chatterbox Integrations"
-        alert.informativeText = """
-        Claude Code uses its live process status file. Codex reads its local turn history when it can match a thread to the terminal. Provider hooks report approvals, questions, and activity in sessions that cannot be matched.
-
-        Terminal, iTerm2, and Ghostty use Automation to select the chat’s tab or pane. Ghostty builds without terminal device information open the host app.
-        """
-        alert.addButton(withTitle: "Done")
-        NSApp.activate(ignoringOtherApps: true)
-        alert.runModal()
     }
 
     @objc private func quit() { NSApp.terminate(nil) }

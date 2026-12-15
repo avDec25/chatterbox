@@ -12,7 +12,7 @@ Icon sources are [Claude](https://claude.com/icon.svg) and [Codex from Lobe Icon
 - **Focus outline.** A white or black outline follows the chat tab or pane that currently has focus, including when you switch to it outside Chatterbox. After you click a tile, the destination window briefly pulses.
 - **Drag to reorder.** Drag tiles to rearrange them, or use **Move Up** and **Move Down** in a tile’s context menu. The order is remembered across launches.
 - **Native appearance.** On macOS 26 or later, tiles use Liquid Glass. Earlier versions use a standard material. Tiles follow light and dark mode, and they honor Increase Contrast, Reduce Transparency, Reduce Motion, and VoiceOver. Tooltips and accessibility labels carry the full status.
-- **Menu bar controls.** Hide or show the stack, enable or disable launch at login, toggle **Always on Top**, view integration details, enable focus detection, and list every live chat. Clicking a chat in the list focuses it. The menu also shows the version and a quit item.
+- **Menu bar controls.** Hide or show the stack, enable or disable launch at login, toggle **Always on Top**, enable focus detection, and list every live chat. Clicking a chat in the list focuses it. The menu also shows the version and a quit item.
 - **Launch at login.** On first launch, Chatterbox offers to start at login. You can change this later from the menu or a tile’s context menu.
 - **Local only.** All processing happens on-device. See [Privacy](#privacy).
 
@@ -73,7 +73,7 @@ dist/Chatterbox.app/Contents/MacOS/Chatterbox install-hooks
 
 ### Focus detection
 
-Select **Enable Focus Detection…** from the menu to grant the permission for the active host. Terminal, iTerm2, and supported Ghostty versions use macOS Automation to identify the selected terminal.
+The menu shows the Automation permission for the current or most recently used terminal. Select **Enable Focus Detection** when the menu offers it to grant access. Terminal, iTerm2, and supported Ghostty versions use macOS Automation to identify the selected terminal.
 
 ## Privacy
 
