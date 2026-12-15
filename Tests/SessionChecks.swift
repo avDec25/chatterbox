@@ -10,13 +10,14 @@ struct SessionChecks {
         checks.codexUsesLivePromptStatusAheadOfTurnHistory()
         checks.toolPayloadProvidesOnlyTheVisibleOperation()
         checks.launcherSkipsNoninteractiveCommandsAndReadsResumeIdentity()
+        checks.claudeLiveStateDistinguishesPromptsAndClearsThem()
         checks.claudeProcessStartSupportsSingleDigitDatePadding()
         checks.processIdentityMatchesCurrentProcess()
         checks.distinctConversationsCanShareProjectAndProvider()
         checks.codexMatchesTurnActivityWithoutGuessingBetweenTerminals()
         checks.claudeSummarizesTheLastCompletedReply()
         checks.focusMatchesExactlyOneChatInTheSameHost()
-        print("11 session checks passed")
+        print("12 session checks passed")
     }
 
     func activityUsesStatusOnlyWhenEventEstablishesIt() {
@@ -87,6 +88,34 @@ struct SessionChecks {
         precondition(!LaunchContext(arguments: ["--print"]).isInteractive(.claude))
         precondition(LaunchContext(arguments: ["resume", id]).explicitID(.codex) == id)
         precondition(LaunchContext(arguments: ["--resume", id, "--fork-session"]).explicitID(.claude) == nil)
+    }
+
+    func claudeLiveStateDistinguishesPromptsAndClearsThem() {
+        let session = UUID(uuidString: "252a1b05-f54c-468c-8b2a-529ef1b8f85a")!
+        let process = ProcessIdentity(pid: 123, seconds: 100, microseconds: 0)
+        let approvalHook = HookRecord(process: process, provider: .claude,
+                                      session: session.uuidString.lowercased(), project: nil, activity: .approval,
+                                      timestamp: 105, ended: false, transcript: nil, tool: nil)
+        let cases: [(String, String?, Double, Activity, Bool)] = [
+            ("waiting", "permission prompt", 106_000, .approval, true),
+            ("waiting", "sandbox request", 106_000, .approval, true),
+            ("waiting", "input needed", 106_000, .waiting, true),
+            ("waiting", "dialog open", 106_000, .approval, true),
+            ("busy", nil, 104_000, .working, false),
+            ("busy", nil, 107_000, .working, true),
+            ("idle", nil, 108_000, .ready, true),
+        ]
+        for (status, reason, timestamp, expected, preferLive) in cases {
+            let presence = ClaudePresence(pid: 123, procStart: nil, pidDomain: "darwin", sessionId: session,
+                                          kind: "interactive", entrypoint: "cli", cwd: nil, status: status,
+                                          waitingFor: reason, startedAt: nil, statusUpdatedAt: timestamp)
+            let activity = presence.activity(at: 110, hook: approvalHook)
+            precondition(activity == expected)
+            precondition(presence.prefersLiveStatus(activity, over: approvalHook) == preferLive)
+        }
+        let json = Data(#"{"pid":123,"sessionId":"252a1b05-f54c-468c-8b2a-529ef1b8f85a","status":"waiting","waitingFor":"permission prompt","statusUpdatedAt":106000}"#.utf8)
+        let decoded = try! JSONDecoder().decode(ClaudePresence.self, from: json)
+        precondition(decoded.activity(at: 110, hook: nil) == .approval)
     }
 
     func claudeProcessStartSupportsSingleDigitDatePadding() {

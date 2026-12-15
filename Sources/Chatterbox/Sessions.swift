@@ -232,6 +232,7 @@ struct ClaudePresence: Decodable {
     let entrypoint: String?
     let cwd: String?
     let status: String?
+    let waitingFor: String?
     let startedAt: Double?
     let statusUpdatedAt: Double?
 
@@ -253,12 +254,34 @@ struct ClaudePresence: Decodable {
         return formatter.date(from: date.split(separator: " ").joined(separator: " "))
     }
 
-    var activity: Activity {
+    var timestamp: TimeInterval { (statusUpdatedAt ?? 0) / 1000 }
+
+    func activity(at now: TimeInterval, hook: HookRecord?) -> Activity {
+        let recorded = hook.flatMap { $0.session == sessionId.uuidString.lowercased() ? $0 : nil }
         switch status {
-        case "busy": return .working
+        case "busy":
+            if timestamp > 0 && now - timestamp > 1800 { return .unknown }
+            return recorded?.activity == .tool ? .tool : .working
+        case "waiting":
+            switch waitingFor?.lowercased() {
+            case "permission prompt", "sandbox request": return .approval
+            case "input needed": return .waiting
+            default:
+                // A generic dialog can still have a more specific hook for this conversation.
+                if let activity = recorded?.activity, activity.awaitsUser { return activity }
+                return .waiting
+            }
         case "idle", "shell": return .ready
         default: return .unknown
         }
+    }
+
+    func prefersLiveStatus(_ activity: Activity, over hook: HookRecord?) -> Bool {
+        guard activity != .unknown else { return false }
+        guard let hook else { return true }
+        guard timestamp > hook.timestamp else { return false }
+        // Preserve a reported failure after the terminal returns to the prompt.
+        return activity != .ready || hook.activity != .error
     }
 }
 
@@ -435,20 +458,19 @@ actor Discovery {
 
     private static func claudeTelemetry(_ terminal: TerminalChat, now: TimeInterval) -> Telemetry {
         let presence = claudePresence(terminal.process, environment: terminal.launch?.environment ?? [:])
-        let timestamp = (presence?.statusUpdatedAt ?? 0) / 1000
         var hook = terminal.hook
-        if let presence, let recorded = hook, timestamp > recorded.timestamp,
+        if let presence, let recorded = hook, presence.timestamp > recorded.timestamp,
            presence.sessionId.uuidString.lowercased() != recorded.session {
             hook = nil
         }
-        let usePresence = presence?.activity != .unknown && timestamp > (hook?.timestamp ?? 0)
-            && (hook == nil || [Activity.ready, .working].contains(hook?.activity ?? .unknown))
         let id = hook?.session ?? presence?.sessionId.uuidString.lowercased()
         let project = hook?.project ?? presence?.cwd.map(projectName)
-        if usePresence || hook == nil {
-            let activity = presence?.activity ?? .unknown
-            return Telemetry(id: id, activity: activity == .working && timestamp > 0 && now - timestamp > 1800 ? .unknown : activity,
-                             updatedAt: timestamp, project: project, tool: nil)
+        if let presence {
+            let activity = presence.activity(at: now, hook: hook)
+            if presence.prefersLiveStatus(activity, over: hook) || hook == nil {
+                return Telemetry(id: id, activity: activity, updatedAt: presence.timestamp, project: project,
+                                 tool: activity.showsTool ? hook?.tool : nil)
+            }
         }
         return hookTelemetry(hook, now: now)
     }
