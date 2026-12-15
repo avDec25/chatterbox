@@ -1,4 +1,4 @@
-# <img src="docs/chatterbox.png" alt="" width="44" height="44" align="center"> Chatterbox
+# <img src="docs/chatterbox.png" alt="" width="40" height="40" align="absmiddle"> Chatterbox
 
 Chatterbox shows live Claude Code and Codex CLI chats in a stack of macOS activity tiles. See which chats are working, waiting for approval or input, or ready. Each tile previews the latest completed reply and can take you back to its terminal.
 
