@@ -47,11 +47,11 @@ Chatterbox finds interactive Claude Code and Codex CLI processes that run in a t
 
 - **Claude Code** is read from its live per-process session file. Previews come from the session’s local JSONL transcript.
 - **Codex** is read from its local SQLite turn history, which Chatterbox never modifies. It supplies status, tool type, and final messages. A thread is matched to a terminal by an explicit resume ID, a hook, or a unique Codex thread created in the same directory at process launch. If you switch threads inside an existing Codex terminal, use hooks to report the new thread ID.
-- **Hooks** supply approval and input requests, and they cover sessions that cannot be matched otherwise.
+- **Hooks** distinguish **Waiting for approval** for permission or plan prompts from **Waiting for input** for questions reported by the provider. Follow-up hooks update the status when the session resumes, stops, or is interrupted. Prompt detection depends on the events exposed by the installed CLI.
 
 ### Enable hooks
 
-Generate the configuration with the app binary at its final location so the commands point at a stable path. Existing hook commands at that path pick up new details when the providers emit their next events.
+Generate the configuration with the app binary at its final location so the commands point at a stable path. If you configured hooks for an earlier version, regenerate the configuration and add any new event handlers.
 
 ```sh
 chatterbox="$PWD/dist/Chatterbox.app/Contents/MacOS/Chatterbox"

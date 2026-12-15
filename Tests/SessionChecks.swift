@@ -6,6 +6,7 @@ struct SessionChecks {
     static func main() {
         let checks = Self()
         checks.activityUsesStatusOnlyWhenEventEstablishesIt()
+        checks.codexKeepsPendingPromptUntilTurnEnds()
         checks.toolPayloadProvidesOnlyTheVisibleOperation()
         checks.launcherSkipsNoninteractiveCommandsAndReadsResumeIdentity()
         checks.claudeProcessStartSupportsSingleDigitDatePadding()
@@ -14,7 +15,7 @@ struct SessionChecks {
         checks.codexMatchesTurnActivityWithoutGuessingBetweenTerminals()
         checks.claudeSummarizesTheLastCompletedReply()
         checks.focusMatchesExactlyOneChatInTheSameHost()
-        print("9 session checks passed")
+        print("10 session checks passed")
     }
 
     func activityUsesStatusOnlyWhenEventEstablishesIt() {
@@ -23,10 +24,30 @@ struct SessionChecks {
         precondition(Activity.hook("Notification", notification: "elicitation_dialog") == .waiting)
         precondition(Activity.hook("PreToolUse", notification: nil, toolName: "AskUserQuestion") == .waiting)
         precondition(Activity.hook("PreToolUse", notification: nil, toolName: "request_user_input") == .waiting)
+        precondition(Activity.hook("PermissionRequest", notification: nil, toolName: "AskUserQuestion") == .waiting)
+        precondition(Activity.hook("PreToolUse", notification: nil, toolName: "ExitPlanMode") == .approval)
+        precondition(Activity.hook("Elicitation", notification: nil) == .waiting)
+        precondition(Activity.hook("ElicitationResult", notification: nil) == .working)
+        precondition(Activity.hook("Interrupt", notification: nil) == .ready)
         precondition(Activity.hook("PostToolUseFailure", notification: nil) == .working)
         precondition(Activity.hook("Stop", notification: nil) == .ready)
         precondition(Activity.hook("Notification", notification: "idle_prompt") == nil)
         precondition(Activity.hook("TeammateIdle", notification: nil) == nil)
+    }
+
+    func codexKeepsPendingPromptUntilTurnEnds() {
+        let process = ProcessIdentity(pid: 123, seconds: 100, microseconds: 0)
+        let session = "252a1b05-f54c-468c-8b2a-529ef1b8f85a"
+        for activity in [Activity.approval, .waiting] {
+            let record = HookRecord(process: process, provider: .codex, session: session, project: nil,
+                                    activity: activity, timestamp: 105.5, ended: false, transcript: nil, tool: nil)
+            precondition(!record.prefersCodexObservation(.init(sessionID: session, activity: .working,
+                                                               updatedAt: 106, tool: nil)))
+            precondition(!record.prefersCodexObservation(.init(sessionID: session, activity: .ready,
+                                                               updatedAt: 105, tool: nil)))
+            precondition(record.prefersCodexObservation(.init(sessionID: session, activity: .ready,
+                                                              updatedAt: 107, tool: nil)))
+        }
     }
 
     func toolPayloadProvidesOnlyTheVisibleOperation() {

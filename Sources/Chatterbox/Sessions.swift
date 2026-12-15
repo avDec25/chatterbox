@@ -16,12 +16,15 @@ enum Activity: String, Codable, CaseIterable {
     case unknown = "Activity unknown"
 
     static func hook(_ event: String, notification: String?, toolName: String? = nil) -> Activity? {
+        let asksQuestion = ["askuserquestion", "request_user_input"].contains(toolName?.lowercased() ?? "")
         switch event {
         case "SessionStart", "Stop", "Interrupt": return .ready
-        case "UserPromptSubmit", "PostToolUse", "PostToolUseFailure": return .working
+        case "UserPromptSubmit", "PostToolUse", "PostToolUseFailure", "ElicitationResult": return .working
         case "PreToolUse":
-            return ["askuserquestion", "request_user_input"].contains(toolName?.lowercased() ?? "") ? .waiting : .tool
-        case "PermissionRequest": return .approval
+            if asksQuestion { return .waiting }
+            return toolName?.lowercased() == "exitplanmode" ? .approval : .tool
+        case "PermissionRequest": return asksQuestion ? .waiting : .approval
+        case "Elicitation": return .waiting
         case "StopFailure": return .error
         case "Notification":
             switch notification {
@@ -32,6 +35,8 @@ enum Activity: String, Codable, CaseIterable {
         default: return nil
         }
     }
+
+    var awaitsUser: Bool { self == .waiting || self == .approval }
 
     var showsTool: Bool { self == .tool || self == .approval || self == .waiting }
 }
@@ -153,7 +158,7 @@ struct HookRecord: Codable {
               let input = try? JSONDecoder().decode(HookInput.self, from: bytes),
               let session = UUID(uuidString: input.session_id)?.uuidString.lowercased(),
               let selfProcess = LocalProcess(getpid()) else { return }
-        let activity = Activity.hook(input.hook_event_name, notification: input.notification_type, toolName: input.tool_name)
+        var activity = Activity.hook(input.hook_event_name, notification: input.notification_type, toolName: input.tool_name)
         let ended = input.hook_event_name == "SessionEnd"
         guard activity != nil || ended else { return }
         let processes = LocalProcess.snapshot()
@@ -163,7 +168,12 @@ struct HookRecord: Codable {
         let url = LocalData.folder("hooks").appendingPathComponent(process.identity.key + ".json")
         let previous = LocalData.read(Self.self, at: url)
         if let previous, previous.timestamp > timestamp { return }
-        let inheritedTool = activity == .approval && previous?.session == session && previous?.activity?.showsTool == true
+        let sameSession = previous?.session == session
+        if sameSession, previous?.activity == .waiting, input.hook_event_name == "Notification",
+           input.notification_type == "permission_prompt" {
+            activity = .waiting
+        }
+        let inheritedTool = activity?.awaitsUser == true && sameSession && previous?.activity?.showsTool == true
             ? previous?.tool : nil
         try LocalData.write(Self(process: process.identity, provider: provider, session: session,
                                  project: input.cwd.map(projectName), activity: activity, timestamp: timestamp,
@@ -173,11 +183,20 @@ struct HookRecord: Codable {
                                  tool: activity?.showsTool == true ? input.tool ?? inheritedTool : nil), to: url)
     }
 
+    func prefersCodexObservation(_ observation: CodexObservation) -> Bool {
+        guard observation.sessionID == session, observation.activity != .unknown else { return false }
+        // Turn history reports the turn as active while a prompt is on screen.
+        if activity?.awaitsUser == true, observation.activity != .ready, observation.activity != .error {
+            return false
+        }
+        return observation.updatedAt > timestamp
+    }
+
     static func configuration(_ provider: Provider) throws -> Data {
         let path = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL.path
         let quoted = "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
-        var names = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PermissionRequest", "Stop", "SessionEnd"]
-        if provider == .claude { names += ["PostToolUseFailure", "Notification", "StopFailure"] }
+        var names = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PermissionRequest", "Stop", "Interrupt", "SessionEnd"]
+        if provider == .claude { names += ["PostToolUseFailure", "Notification", "StopFailure", "Elicitation", "ElicitationResult"] }
         let command = ["type": "command", "command": "\(quoted) hook \(provider.rawValue)"]
         let hooks = Dictionary(uniqueKeysWithValues: names.map { ($0, [["hooks": [command]]]) })
         return try JSONSerialization.data(withJSONObject: ["hooks": hooks], options: [.prettyPrinted, .sortedKeys])
@@ -405,8 +424,12 @@ actor Discovery {
 
     private static func claudeTelemetry(_ terminal: TerminalChat, now: TimeInterval) -> Telemetry {
         let presence = claudePresence(terminal.process, environment: terminal.launch?.environment ?? [:])
-        let hook = terminal.hook
         let timestamp = (presence?.statusUpdatedAt ?? 0) / 1000
+        var hook = terminal.hook
+        if let presence, let recorded = hook, timestamp > recorded.timestamp,
+           presence.sessionId.uuidString.lowercased() != recorded.session {
+            hook = nil
+        }
         let usePresence = presence?.activity != .unknown && timestamp > (hook?.timestamp ?? 0)
             && (hook == nil || [Activity.ready, .working].contains(hook?.activity ?? .unknown))
         let id = hook?.session ?? presence?.sessionId.uuidString.lowercased()
@@ -421,7 +444,7 @@ actor Discovery {
 
     private static func codexTelemetry(_ terminal: TerminalChat, observed: CodexObservation?, now: TimeInterval) -> Telemetry {
         let hook = terminal.hook
-        if let observed, hook == nil || (observed.activity != .unknown && observed.updatedAt > (hook?.timestamp ?? 0)) {
+        if let observed, hook?.prefersCodexObservation(observed) ?? true {
             return Telemetry(id: observed.sessionID, activity: observed.activity, updatedAt: observed.updatedAt,
                              project: hook?.project, tool: observed.tool)
         }
