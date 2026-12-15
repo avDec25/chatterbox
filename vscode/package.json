@@ -1,0 +1,16 @@
+{
+  "name": "chatterbox-companion",
+  "displayName": "Chatterbox Companion",
+  "description": "Connect VS Code terminals and registered Claude and Codex views to Chatterbox on macOS.",
+  "version": "0.1.2",
+  "publisher": "chatterbox-local",
+  "engines": { "vscode": "^1.85.0" },
+  "categories": ["Other"],
+  "activationEvents": ["onStartupFinished"],
+  "extensionKind": ["ui"],
+  "main": "./extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": true },
+    "virtualWorkspaces": true
+  }
+}
