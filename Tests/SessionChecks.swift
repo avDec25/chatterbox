@@ -184,6 +184,9 @@ struct SessionChecks {
                                   workingDirectory: "/project", directory: directory, sessionID: nil, canMatchLaunch: true)
         var unseeded = CodexActivity()
         precondition(unseeded.scan([terminal, other]).isEmpty)
+        writeFixture(stateURL, sql: "UPDATE threads SET originator = 'chatterbox' WHERE id = '\(id)';")
+        precondition(unseeded.scan([terminal, other]).isEmpty)
+        precondition(unseeded.scan([terminal])[process]?.activity == .tool)
         let resumed = CodexTerminal(process: process, workingDirectory: "/different-project", directory: directory,
                                     sessionID: id, canMatchLaunch: false)
         writeFixture(historyURL, sql: """
