@@ -297,7 +297,7 @@ private struct ChatCard: View {
 
     @ViewBuilder private var surface: some View {
         if canFocus {
-            Button(action: focus) {
+            let button = Button(action: focus) {
                 decorated {
                     if #available(macOS 26.0, *) {
                         tileLabel.glassEffect(.regular.interactive(), in: shape)
@@ -307,6 +307,13 @@ private struct ChatCard: View {
                 }
             }
             .buttonStyle(ChatTileButtonStyle())
+
+            // Keyboard focus can land on a different tile than the active terminal.
+            if #available(macOS 14.0, *) {
+                button.focusEffectDisabled()
+            } else {
+                button.focusable(false)
+            }
         } else {
             decorated { materialLabel }
                 .accessibilityElement(children: .ignore)
